@@ -937,9 +937,9 @@ def render_comparison_form():
             debit2 = st.text_input("Дебет (второй)", value=debit2_def)
             credit2 = st.text_input("Кредит (второй)", value=credit2_def)
 
-        ignore_sign = st.checkbox("Игнорировать знак (претензия = корректировка)", value=True)
-        ignore_dates = st.checkbox("Не учитывать даты при сравнении", value=True)
-        filter_initial = st.checkbox("Исключить операции до 01.07.2026", value=False)
+        ignore_sign = True
+        ignore_dates = True
+        filter_initial = False
 
         if st.button("🔎 Найти, где не сходится", type="primary", disabled=not allow_comparison):
             with st.spinner("🔍 Ищем документы, которые решили пойти своим путём…"):
