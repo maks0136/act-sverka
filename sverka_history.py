@@ -16,6 +16,8 @@ except ModuleNotFoundError as exc:
 DATABASE_ERRORS = (sqlite3.Error, psycopg.Error) if psycopg else (sqlite3.Error,)
 
 
+NOTE_MAX_CHARS = 2000
+
 REVIEW_STATES = {
     "pending": "Нужно проверить",
     "checked": "Проверено",
@@ -97,8 +99,8 @@ class ReconciliationHistory:
 
     def add_note(self, body, reconciliation_id=None):
         body = body.strip()
-        if not body or len(body) > 200:
-            raise ValueError("Введите заметку длиной от 1 до 200 символов.")
+        if not body or len(body) > NOTE_MAX_CHARS:
+            raise ValueError(f"Введите заметку длиной от 1 до {NOTE_MAX_CHARS} символов.")
         with self.connection() as conn:
             conn.execute(self.sql("""
                 INSERT INTO reconciliation_notes (body, created_at, reconciliation_id)

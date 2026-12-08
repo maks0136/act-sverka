@@ -7,7 +7,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from sverka_history import DATABASE_ERRORS, ReconciliationHistory
+from sverka_history import DATABASE_ERRORS, NOTE_MAX_CHARS, ReconciliationHistory
 from sverka_review import render_assistant, render_history
 
 # -------------------- Оформление --------------------
@@ -1240,7 +1240,7 @@ def render_notes():
         if st.session_state.pop("clear_note_form", False):
             st.session_state.pop("new-note-body", None)
             st.session_state.pop("new-note-review", None)
-        body = st.text_input("Что нужно проверить?", max_chars=200, key="new-note-body")
+        body = st.text_area("Что нужно проверить?", max_chars=NOTE_MAX_CHARS, key="new-note-body")
         record_id = st.selectbox(
             "Связанная сверка", [None, *records], key="new-note-review",
             format_func=lambda value: "Без привязки" if value is None else
@@ -1275,7 +1275,7 @@ def render_notes():
                     note_id = note["id"]
                     body = re.sub(r"([^\w\s])", r"\\\1", note["body"])
                     checked = st.checkbox(
-                        f"~~{body}~~" if done else body,
+                        "  \n".join(f"~~{line}~~" if done and line else line for line in body.splitlines()),
                         value=done, key=f"note-done-{note_id}-{done}",
                     )
                     created = datetime.fromisoformat(note["created_at"]).astimezone(moscow)
