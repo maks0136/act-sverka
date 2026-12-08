@@ -1447,8 +1447,8 @@ def prepare_issued_code(manual, entered):
     if not manual:
         code = token_urlsafe(24)
         return code, hash_code(code)
-    if not 16 <= len(entered) <= 128 or entered != entered.strip():
-        raise ValueError("Введите от 16 до 128 символов без пробелов по краям.")
+    if not 5 <= len(entered) <= 128 or entered != entered.strip():
+        raise ValueError("Введите от 5 до 128 символов без пробелов по краям.")
     salt = token_urlsafe(16)
     return entered, f"pbkdf2:{salt}:{manual_code_digest(entered, salt)}"
 
