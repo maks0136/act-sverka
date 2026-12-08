@@ -85,6 +85,45 @@ class ReconciliationHistory:
             )
         """)
 
+        conn.execute(f"""
+            CREATE TABLE IF NOT EXISTS reconciliation_notes (
+                id {id_type} PRIMARY KEY,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                completed_at TEXT,
+                reconciliation_id INTEGER REFERENCES reconciliations(id)
+            )
+        """)
+
+    def add_note(self, body, reconciliation_id=None):
+        body = body.strip()
+        if not body or len(body) > 200:
+            raise ValueError("Введите заметку длиной от 1 до 200 символов.")
+        with self.connection() as conn:
+            conn.execute(self.sql("""
+                INSERT INTO reconciliation_notes (body, created_at, reconciliation_id)
+                VALUES (?, ?, ?)
+            """), (body, datetime.now(timezone.utc).isoformat(), reconciliation_id))
+
+    def list_notes(self):
+        with self.connection() as conn:
+            return conn.execute("""
+                SELECT id, body, created_at, completed_at, reconciliation_id
+                FROM reconciliation_notes ORDER BY id DESC
+            """).fetchall()
+
+    def set_note_done(self, note_id, done):
+        with self.connection() as conn:
+            if done:
+                conn.execute(self.sql("""
+                    UPDATE reconciliation_notes SET completed_at = ?
+                    WHERE id = ? AND completed_at IS NULL
+                """), (datetime.now(timezone.utc).isoformat(), note_id))
+            else:
+                conn.execute(self.sql("""
+                    UPDATE reconciliation_notes SET completed_at = NULL WHERE id = ?
+                """), (note_id,))
+
     def sql(self, statement):
         return statement.replace("?", "%s") if self.database_url else statement
 

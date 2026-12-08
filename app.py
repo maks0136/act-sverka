@@ -1,7 +1,7 @@
 import logging
 import os
 import re
-from datetime import datetime, date
+from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -1192,6 +1192,10 @@ def open_history():
     st.session_state["review_view"] = "history"
 
 
+def open_notes():
+    st.session_state["review_view"] = "notes"
+
+
 def open_review(record_id):
     st.session_state["review_view"] = "review"
     st.session_state["active_review"] = record_id
@@ -1218,6 +1222,80 @@ def navigation(view):
                   type="primary" if view == "start" else "secondary", on_click=open_start)
         st.button("Мои сверки", key="nav-history",
                   type="primary" if view == "history" else "secondary", on_click=open_history)
+        st.button("Заметки к сверкам", key="nav-notes",
+                  type="primary" if view == "notes" else "secondary", on_click=open_notes)
+
+
+def render_notes():
+    st.header("Заметки к сверкам")
+    try:
+        notes = HISTORY.list_notes()
+        records = {record["id"]: record for record in HISTORY.list()}
+    except DATABASE_ERRORS:
+        logger.exception("Не удалось загрузить заметки")
+        st.error("Не удалось загрузить заметки. Попробуйте открыть раздел ещё раз.")
+        return
+
+    with st.form("new-note", clear_on_submit=False):
+        if st.session_state.pop("clear_note_form", False):
+            st.session_state.pop("new-note-body", None)
+            st.session_state.pop("new-note-review", None)
+        body = st.text_input("Что нужно проверить?", max_chars=200, key="new-note-body")
+        record_id = st.selectbox(
+            "Связанная сверка", [None, *records], key="new-note-review",
+            format_func=lambda value: "Без привязки" if value is None else
+            f"Сверка №{value} · {records[value]['first_file']} ↔ {records[value]['second_file']}",
+        )
+        submitted = st.form_submit_button("Добавить", type="primary")
+    if submitted:
+        try:
+            HISTORY.add_note(body, record_id)
+        except ValueError as exc:
+            st.warning(str(exc))
+        except DATABASE_ERRORS:
+            logger.exception("Не удалось добавить заметку")
+            st.error("Не удалось сохранить заметку. Попробуйте ещё раз.")
+        else:
+            st.session_state["clear_note_form"] = True
+            st.rerun()
+
+    active = [note for note in notes if note["completed_at"] is None]
+    completed = sorted(
+        (note for note in notes if note["completed_at"] is not None),
+        key=lambda note: note["completed_at"], reverse=True,
+    )
+    tabs = st.tabs([f"Активные · {len(active)}", f"Выполненные · {len(completed)}"])
+    moscow = timezone(timedelta(hours=3))
+    for tab, group, done in zip(tabs, (active, completed), (False, True)):
+        with tab:
+            if not group:
+                st.info("Заметок пока нет.")
+            for note in group:
+                with st.container(border=True):
+                    note_id = note["id"]
+                    body = re.sub(r"([^\w\s])", r"\\\1", note["body"])
+                    checked = st.checkbox(
+                        f"~~{body}~~" if done else body,
+                        value=done, key=f"note-done-{note_id}-{done}",
+                    )
+                    created = datetime.fromisoformat(note["created_at"]).astimezone(moscow)
+                    dates = f"Создана {created:%d.%m.%Y, %H:%M}"
+                    if done:
+                        finished = datetime.fromisoformat(note["completed_at"]).astimezone(moscow)
+                        dates += f" · Завершена {finished:%d.%m.%Y, %H:%M}"
+                    st.caption(f"{dates} (МСК)")
+                    if note["reconciliation_id"] is not None:
+                        linked_id = note["reconciliation_id"]
+                        st.button(f"Открыть сверку №{linked_id}", key=f"note-review-{note_id}",
+                                  on_click=open_review, args=(linked_id,))
+                    if checked != done:
+                        try:
+                            HISTORY.set_note_done(note_id, checked)
+                        except DATABASE_ERRORS:
+                            logger.exception("Не удалось обновить заметку")
+                            st.error("Не удалось изменить отметку. Повторите попытку.")
+                        else:
+                            st.rerun()
 
 
 def show_workspace():
@@ -1233,6 +1311,10 @@ def show_workspace():
     show_header(st.empty(), total)
     st.html(PAPER_BACKGROUND)
     navigation(view)
+    if view == "notes":
+        render_notes()
+        return
+
     if view == "history":
         try:
             records = HISTORY.list()
