@@ -32,7 +32,8 @@ def encode_date(value):
 
 
 class ReconciliationHistory:
-    def __init__(self, path, database_url=None, owner=None, admin=False):
+    def __init__(self, path, database_url=None, owner=None, admin=False, code_hash=None):
+        self.code_hash = code_hash
         self.owner = owner
         self.admin = admin
         self.path = path
@@ -99,11 +100,44 @@ class ReconciliationHistory:
             )
         """)
 
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS test_users (
+                name TEXT PRIMARY KEY,
+                role TEXT NOT NULL,
+                code_hash TEXT NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1
+            )
+        """)
         for table in ("reconciliations", "reconciliation_notes"):
             if postgres:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS owner TEXT")
             elif "owner" not in {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+
+    def seed_users(self, accounts):
+        with self.connection() as conn:
+            conn.executemany(self.sql("""
+                INSERT INTO test_users (name, role, code_hash) VALUES (?, ?, ?)
+                ON CONFLICT (name) DO NOTHING
+            """), accounts)
+
+    def users(self):
+        with self.connection() as conn:
+            return conn.execute("SELECT * FROM test_users ORDER BY name").fetchall()
+
+    def change_user(self, name, *, code_hash=None):
+        if not self.admin:
+            return False
+        with self.connection() as conn:
+            if code_hash is None:
+                cursor = conn.execute(self.sql("""
+                    UPDATE test_users SET active = 0 WHERE name = ? AND role <> ?
+                """), (name, "Администратор"))
+            else:
+                cursor = conn.execute(self.sql("""
+                    UPDATE test_users SET code_hash = ?, active = 1 WHERE name = ? AND role <> ?
+                """), (code_hash, name, "Администратор"))
+            return cursor.rowcount == 1
 
     def scope(self, alias=""):
         if self.admin:
@@ -215,6 +249,10 @@ class ReconciliationHistory:
         if status not in REVIEW_STATES:
             raise ValueError("Неизвестная отметка проверки")
         with self.connection() as conn:
+            if self.code_hash is not None and not conn.execute(self.sql("""
+                SELECT name FROM test_users WHERE name = ? AND code_hash = ? AND active = 1
+            """), (self.owner, self.code_hash)).fetchone():
+                return False
             scope, params = self.scope()
             cursor = conn.execute(self.sql(f"""
                 UPDATE reconciliation_marks SET status = ?

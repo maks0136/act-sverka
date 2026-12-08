@@ -1,4 +1,6 @@
+from hashlib import sha256
 from hmac import compare_digest
+from secrets import token_urlsafe
 import logging
 import os
 import re
@@ -1196,6 +1198,10 @@ def open_notes():
     st.session_state["review_view"] = "notes"
 
 
+def open_users():
+    st.session_state["review_view"] = "users"
+
+
 def open_review(record_id):
     st.session_state["review_view"] = "review"
     st.session_state["active_review"] = record_id
@@ -1224,6 +1230,31 @@ def navigation(view):
                   type="primary" if view == "history" else "secondary", on_click=open_history)
         st.button("Заметки к сверкам", key="nav-notes",
                   type="primary" if view == "notes" else "secondary", on_click=open_notes)
+        if is_admin:
+            st.button("Пользователи", type="primary" if view == "users" else "secondary",
+                      on_click=open_users)
+
+
+def render_users():
+    st.header("Пользователи")
+    if issued := st.session_state.pop("issued_test_code", None):
+        st.caption(f"Новый код для {issued[0]}")
+        st.code(issued[1])
+    for user in HISTORY.users():
+        name = user["name"]
+        with st.container(border=True):
+            st.text(f"{name} · {user['role']} · {'Доступ открыт' if user['active'] else 'Доступ отключён'}")
+            if user["role"] == "Администратор":
+                continue
+            actions = st.columns(2)
+            if actions[0].button("Выдать новый код", key=f"issue-{name}"):
+                code = token_urlsafe(24)
+                if HISTORY.change_user(name, code_hash=hash_code(code)):
+                    st.session_state["issued_test_code"] = (name, code)
+                    st.rerun()
+            if actions[1].button("Отключить доступ", key=f"disable-{name}", disabled=not user["active"]):
+                HISTORY.change_user(name)
+                st.rerun()
 
 
 def render_notes():
@@ -1311,6 +1342,13 @@ def show_workspace():
     show_header(st.empty(), total)
     st.html(PAPER_BACKGROUND)
     navigation(view)
+    if view == "users" and is_admin:
+        try:
+            render_users()
+        except DATABASE_ERRORS:
+            logger.exception("Не удалось обновить список пользователей")
+            st.error("Не удалось выполнить действие. Попробуйте ещё раз.")
+        return
     if view == "notes":
         render_notes()
         return
@@ -1344,6 +1382,10 @@ def show_workspace():
     render_comparison_form()
 
 
+def hash_code(code):
+    return sha256(code.encode("utf-8")).hexdigest()
+
+
 def require_test_login():
     try:
         accounts = st.secrets.get("test_accounts", {})
@@ -1353,14 +1395,26 @@ def require_test_login():
         st.error("Для тестовой версии нужны отдельная база и тестовые учётные записи.")
         st.stop()
 
+    directory = ReconciliationHistory(STATS_DB, database_url=DATABASE_URL)
+    try:
+        directory.seed_users([(name, account["role"], hash_code(account["code"]))
+                              for name, account in accounts.items()])
+        users = {account["name"]: account for account in directory.users()}
+    except DATABASE_ERRORS:
+        logger.exception("Не удалось загрузить учётные записи")
+        st.error("Список пользователей временно недоступен.")
+        st.stop()
+
     account_name = st.session_state.get("test_account")
-    if account_name in accounts:
-        account = accounts[account_name]
+    account = users.get(account_name)
+    if account and account["active"] and account["code_hash"] == st.session_state.get("test_code_hash"):
         st.caption(f"Тестовая версия · {account_name} · {account['role']}")
         if st.button("Выйти", key="test-logout"):
             st.session_state.clear()
             st.rerun()
         return account_name, account["role"] == "Администратор"
+    if account_name:
+        st.session_state.clear()
 
     st.html(PAPER_BACKGROUND)
     with st.container(border=True):
@@ -1371,16 +1425,21 @@ def require_test_login():
             submitted = st.form_submit_button("Войти", type="primary")
         if submitted:
             name = name.strip()
-            account = accounts.get(name)
-            if account and compare_digest(code.encode("utf-8"), account["code"].encode("utf-8")):
+            account = users.get(name)
+            code_hash = hash_code(code)
+            if account and account["active"] and compare_digest(code_hash, account["code_hash"]):
                 st.session_state["test_account"] = name
+                st.session_state["test_code_hash"] = code_hash
                 st.rerun()
             st.error("Проверь имя и личный код.")
     st.stop()
 
 
 account_name, is_admin = require_test_login()
-HISTORY = ReconciliationHistory(STATS_DB, database_url=DATABASE_URL, owner=account_name, admin=is_admin)
+HISTORY = ReconciliationHistory(
+    STATS_DB, database_url=DATABASE_URL, owner=account_name, admin=is_admin,
+    code_hash=st.session_state["test_code_hash"],
+)
 show_workspace()
 
 # Компактная информация в самом низу — без большой отвлекающей карточки.
