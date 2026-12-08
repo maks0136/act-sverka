@@ -1233,6 +1233,15 @@ def navigation(view):
         if is_admin:
             st.button("Пользователи", type="primary" if view == "users" else "secondary",
                       on_click=open_users)
+            try:
+                pending = HISTORY.pending_employee_count()
+            except DATABASE_ERRORS:
+                logger.exception("Не удалось проверить заявки на регистрацию")
+                st.button("🔔", key="nav-registration-alerts", on_click=open_users,
+                          help="Открыть заявки на регистрацию")
+            else:
+                st.button(f"🔔 {pending}" if pending else "🔔", key="nav-registration-alerts",
+                          on_click=open_users, help="Открыть заявки на регистрацию")
 
 
 def render_users():
@@ -1257,7 +1266,7 @@ def render_users():
                     st.session_state["issued_test_code"] = (name, code)
                     st.rerun()
                 st.warning("Это имя уже занято. Введите другое имя или псевдоним.")
-    for user in HISTORY.users():
+    for user in sorted(HISTORY.users(), key=lambda user: user["active"] != 2):
         name = user["name"]
         with st.container(border=True):
             status = {0: "Доступ отключён", 1: "Доступ открыт", 2: "Ожидает одобрения"}

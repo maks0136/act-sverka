@@ -121,6 +121,14 @@ class ReconciliationHistory:
                 ON CONFLICT (name) DO NOTHING
             """), accounts)
 
+    def pending_employee_count(self):
+        if not self.admin:
+            return 0
+        with self.connection() as conn:
+            return conn.execute("""
+                SELECT COUNT(*) AS total FROM test_users WHERE active = 2
+            """).fetchone()["total"]
+
     def users(self):
         with self.connection() as conn:
             return conn.execute("SELECT * FROM test_users WHERE active >= 0 ORDER BY name").fetchall()
