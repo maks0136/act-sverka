@@ -1,4 +1,4 @@
-from hashlib import sha256
+from hashlib import pbkdf2_hmac, sha256
 from hmac import compare_digest
 from secrets import token_urlsafe
 import logging
@@ -1241,13 +1241,15 @@ def render_users():
         st.caption(f"Новый код для {issued[0]}")
         st.code(issued[1])
     with st.expander("Добавить пользователя"):
+        manual = choose_code_mode("add")
         with st.form("add-employee", clear_on_submit=True):
             name = st.text_input("Имя или псевдоним", max_chars=80).strip()
+            entered = st.text_input("Код входа", type="password", max_chars=128) if manual else ""
             submitted = st.form_submit_button("Создать и выдать код", type="primary")
         if submitted:
-            code = token_urlsafe(24)
             try:
-                created = HISTORY.add_employee(name, hash_code(code))
+                code, digest = prepare_issued_code(manual, entered)
+                created = HISTORY.add_employee(name, digest)
             except ValueError as exc:
                 st.warning(str(exc))
             else:
@@ -1263,9 +1265,26 @@ def render_users():
                 continue
             actions = st.columns(3)
             if actions[0].button("Выдать новый код", key=f"issue-{name}"):
-                code = token_urlsafe(24)
-                if HISTORY.change_user(name, code_hash=hash_code(code)):
-                    st.session_state["issued_test_code"] = (name, code)
+                st.session_state["replace_code_for"] = name
+            if st.session_state.get("replace_code_for") == name:
+                manual = choose_code_mode(f"replace-{name}")
+                with st.form(f"replace-code-{name}", clear_on_submit=True):
+                    entered = st.text_input("Новый код входа", type="password", max_chars=128) if manual else ""
+                    submitted = st.form_submit_button("Сохранить новый код")
+                if submitted:
+                    try:
+                        code, digest = prepare_issued_code(manual, entered)
+                        if verify_code(code, user["code_hash"]):
+                            raise ValueError("Введите код, отличный от действующего.")
+                    except ValueError as exc:
+                        st.warning(str(exc))
+                    else:
+                        if HISTORY.change_user(name, code_hash=digest):
+                            st.session_state.pop("replace_code_for", None)
+                            st.session_state["issued_test_code"] = (name, code)
+                            st.rerun()
+                if st.button("Отмена", key=f"cancel-issue-{name}"):
+                    st.session_state.pop("replace_code_for", None)
                     st.rerun()
             if actions[1].button("Отключить доступ", key=f"disable-{name}", disabled=not user["active"]):
                 HISTORY.change_user(name)
@@ -1413,6 +1432,34 @@ def hash_code(code):
     return sha256(code.encode("utf-8")).hexdigest()
 
 
+def choose_code_mode(key):
+    return st.radio(
+        "Способ выдачи кода", ["Сгенерировать автоматически", "Ввести вручную"],
+        horizontal=True, key=f"code-mode-{key}",
+    ) == "Ввести вручную"
+
+
+def manual_code_digest(code, salt):
+    return pbkdf2_hmac("sha256", code.encode("utf-8"), salt.encode("ascii"), 600_000).hex()
+
+
+def prepare_issued_code(manual, entered):
+    if not manual:
+        code = token_urlsafe(24)
+        return code, hash_code(code)
+    if not 16 <= len(entered) <= 128 or entered != entered.strip():
+        raise ValueError("Введите от 16 до 128 символов без пробелов по краям.")
+    salt = token_urlsafe(16)
+    return entered, f"pbkdf2:{salt}:{manual_code_digest(entered, salt)}"
+
+
+def verify_code(code, stored):
+    if stored.startswith("pbkdf2:"):
+        _, salt, digest = stored.split(":", 2)
+        return compare_digest(manual_code_digest(code, salt), digest)
+    return compare_digest(hash_code(code), stored)
+
+
 def require_test_login():
     try:
         accounts = st.secrets.get("test_accounts", {})
@@ -1453,10 +1500,9 @@ def require_test_login():
         if submitted:
             name = name.strip()
             account = users.get(name)
-            code_hash = hash_code(code)
-            if account and account["active"] and compare_digest(code_hash, account["code_hash"]):
+            if account and account["active"] and verify_code(code, account["code_hash"]):
                 st.session_state["test_account"] = name
-                st.session_state["test_code_hash"] = code_hash
+                st.session_state["test_code_hash"] = account["code_hash"]
                 st.rerun()
             st.error("Проверь имя и личный код.")
     st.stop()
