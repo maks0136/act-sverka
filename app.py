@@ -1,3 +1,4 @@
+from hmac import compare_digest
 import logging
 import os
 import re
@@ -15,10 +16,10 @@ st.set_page_config(page_title="ACT SVERKA | Сверка актов", page_icon=
 
 STATS_DB = Path(os.getenv("ACT_SVERKA_STATS_DB", str(Path(__file__).with_name("sverka_stats.sqlite3"))))
 logger = logging.getLogger(__name__)
-DATABASE_URL = os.getenv("ACT_SVERKA_DATABASE_URL")
+DATABASE_URL = os.getenv("ACT_SVERKA_TEST_DATABASE_URL")
 if not DATABASE_URL:
     try:
-        DATABASE_URL = st.secrets.get("ACT_SVERKA_DATABASE_URL")
+        DATABASE_URL = st.secrets.get("ACT_SVERKA_TEST_DATABASE_URL")
     except st.errors.StreamlitSecretNotFoundError:
         pass
 
@@ -1344,6 +1345,42 @@ def show_workspace():
     render_comparison_form()
 
 
+def require_test_login():
+    try:
+        accounts = st.secrets.get("test_accounts", {})
+    except st.errors.StreamlitSecretNotFoundError:
+        accounts = {}
+    if not DATABASE_URL or not accounts:
+        st.error("Для тестовой версии нужны отдельная база и тестовые учётные записи.")
+        st.stop()
+
+    account_name = st.session_state.get("test_account")
+    if account_name in accounts:
+        account = accounts[account_name]
+        st.caption(f"Тестовая версия · {account_name} · {account['role']}")
+        if st.button("Выйти", key="test-logout"):
+            st.session_state.clear()
+            st.rerun()
+        return
+
+    st.html(PAPER_BACKGROUND)
+    with st.container(border=True):
+        st.title("Вход в ACT SVERKA")
+        with st.form("test-login", clear_on_submit=True):
+            name = st.text_input("Имя или псевдоним", max_chars=80)
+            code = st.text_input("Личный код входа", type="password", max_chars=128)
+            submitted = st.form_submit_button("Войти", type="primary")
+        if submitted:
+            name = name.strip()
+            account = accounts.get(name)
+            if account and compare_digest(code.encode("utf-8"), account["code"].encode("utf-8")):
+                st.session_state["test_account"] = name
+                st.rerun()
+            st.error("Проверь имя и личный код.")
+    st.stop()
+
+
+require_test_login()
 show_workspace()
 
 # Компактная информация в самом низу — без большой отвлекающей карточки.
