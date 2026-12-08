@@ -66,7 +66,7 @@ body:has(#sverka-header) { background: transparent; }
 [data-testid="stHeader"] { background: transparent; }
 .stMainBlockContainer {
   max-width: 1180px;
-  padding: 3.5rem clamp(1rem, 6vw, 5rem) 3rem;
+  padding: 2rem clamp(1rem, 6vw, 5rem) 1rem;
 }
 
 #sverka-screen { color: var(--sverka-ink); display: grid; gap: 16px; }
@@ -163,7 +163,7 @@ body:has(#sverka-header) { background: transparent; }
   color: light-dark(#fff, #24173c);
 }
 .stApp .site-footer {
-  padding: 26px 6px; border-top: 1px solid var(--sverka-line);
+  margin-top: 20px; padding: 14px 6px; border-top: 1px solid var(--sverka-line);
   display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; color: var(--sverka-muted); font-size: .82rem;
 }
 
@@ -1266,7 +1266,7 @@ show_workspace()
 
 # Компактная информация в самом низу — без большой отвлекающей карточки.
 st.markdown("""
-<div class="site-footer" style="margin-top:64px; align-items:flex-start;">
+<div class="site-footer" style="align-items:flex-start;">
   <div style="max-width:620px;">
     <strong>ACT SVERKA</strong> · Для бухгалтеров, которые ценят время и нервные клетки
     <div style="margin-top:9px;line-height:1.7;font-size:.78rem;opacity:.86;">
