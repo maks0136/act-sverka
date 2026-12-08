@@ -111,7 +111,7 @@ class ReconciliationHistory:
             """), marks)
             conn.execute("""
                 INSERT INTO sverka_stats (id, total) VALUES (1, 1)
-                ON CONFLICT (id) DO UPDATE SET total = total + 1
+                ON CONFLICT (id) DO UPDATE SET total = sverka_stats.total + 1
             """)
             return record_id
 
