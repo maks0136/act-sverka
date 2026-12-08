@@ -1,14 +1,13 @@
 import logging
 import os
 import re
-import sqlite3
 from datetime import datetime, date
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-from sverka_history import ReconciliationHistory
+from sverka_history import DATABASE_ERRORS, ReconciliationHistory
 from sverka_review import render_assistant, render_history
 
 # -------------------- Оформление --------------------
@@ -16,7 +15,14 @@ st.set_page_config(page_title="ACT SVERKA | Сверка актов", page_icon=
 
 STATS_DB = Path(os.getenv("ACT_SVERKA_STATS_DB", str(Path(__file__).with_name("sverka_stats.sqlite3"))))
 logger = logging.getLogger(__name__)
-HISTORY = ReconciliationHistory(STATS_DB)
+DATABASE_URL = os.getenv("ACT_SVERKA_DATABASE_URL")
+if not DATABASE_URL:
+    try:
+        DATABASE_URL = st.secrets.get("ACT_SVERKA_DATABASE_URL")
+    except st.errors.StreamlitSecretNotFoundError:
+        pass
+
+HISTORY = ReconciliationHistory(STATS_DB, database_url=DATABASE_URL)
 
 
 def show_header(slot, total):
@@ -978,7 +984,7 @@ def render_comparison_form():
             }
             try:
                 record_id = HISTORY.save(snapshot)
-            except sqlite3.Error:
+            except DATABASE_ERRORS:
                 logger.exception("Не удалось сохранить результат сверки")
                 st.error("Не удалось сохранить сверку. Проверьте локальную базу и повторите сравнение.")
                 return
@@ -1188,7 +1194,7 @@ def open_review(record_id):
 def finish_review(record_id):
     try:
         finished = HISTORY.finish(record_id)
-    except sqlite3.Error:
+    except DATABASE_ERRORS:
         logger.exception("Не удалось завершить сверку %s", record_id)
         st.error("Не удалось завершить сверку. Попробуйте ещё раз.")
         return
@@ -1212,7 +1218,7 @@ def show_workspace():
     view = st.session_state.get("review_view", "start")
     try:
         total = HISTORY.total()
-    except sqlite3.Error:
+    except DATABASE_ERRORS:
         logger.exception("Не удалось открыть локальную базу")
         show_header(st.empty(), None)
         st.error("Не удалось открыть локальную базу. Проверьте, что приложение может писать в папку с базой.")
@@ -1224,7 +1230,7 @@ def show_workspace():
     if view == "history":
         try:
             records = HISTORY.list()
-        except sqlite3.Error:
+        except DATABASE_ERRORS:
             logger.exception("Не удалось загрузить историю")
             st.error("Не удалось загрузить историю сверок. Попробуйте открыть раздел ещё раз.")
             return
@@ -1234,7 +1240,7 @@ def show_workspace():
     if view == "review":
         try:
             record = HISTORY.load(st.session_state["active_review"])
-        except (sqlite3.Error, ValueError, KeyError):
+        except (*DATABASE_ERRORS, ValueError, KeyError):
             logger.exception("Не удалось открыть сохранённую сверку")
             st.error("Не удалось прочитать сохранённую сверку.")
             return

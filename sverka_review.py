@@ -4,11 +4,10 @@ from collections import Counter, defaultdict
 from datetime import datetime
 import logging
 import re
-import sqlite3
 
 import streamlit as st
 
-from sverka_history import REVIEW_STATES
+from sverka_history import DATABASE_ERRORS, REVIEW_STATES
 
 
 logger = logging.getLogger(__name__)
@@ -70,7 +69,7 @@ def save_mark(store, record_id, case_id, widget):
     try:
         if not store.mark(record_id, case_id, st.session_state[widget]):
             st.session_state["review_notice"] = "Не удалось изменить отметку. Возможно, сверку уже завершили."
-    except (sqlite3.Error, ValueError):
+    except (*DATABASE_ERRORS, ValueError):
         logger.exception("Не удалось сохранить отметку по сверке %s", record_id)
         st.session_state["review_notice"] = "Не удалось сохранить отметку. Попробуйте ещё раз."
 

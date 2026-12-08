@@ -3,3 +3,4 @@ pandas
 openpyxl
 xlrd
 pdfplumber
+psycopg[binary]>=3.2
