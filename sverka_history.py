@@ -168,6 +168,14 @@ class ReconciliationHistory:
             """), (name, "Сотрудник"))
             return cursor.rowcount == 1
 
+    def replace_own_code(self, name, current_hash, new_hash):
+        with self.connection() as conn:
+            cursor = conn.execute(self.sql("""
+                UPDATE test_users SET code_hash = ?
+                WHERE name = ? AND code_hash = ? AND active = 1
+            """), (new_hash, name, current_hash))
+            return cursor.rowcount == 1
+
     def change_user(self, name, *, code_hash=None):
         if not self.admin:
             return False

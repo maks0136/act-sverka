@@ -1474,6 +1474,40 @@ def verify_code(code, stored):
     return compare_digest(hash_code(code), stored)
 
 
+def render_change_own_code(directory, account):
+    with st.expander("Сменить мой код"):
+        with st.form("change-own-code", clear_on_submit=True):
+            current = st.text_input("Текущий код", type="password", max_chars=128)
+            new_code = st.text_input("Новый код", type="password", max_chars=128)
+            confirmation = st.text_input("Повторите новый код", type="password", max_chars=128)
+            submitted = st.form_submit_button("Сохранить новый код")
+        if not submitted:
+            return
+        current_hash = account["code_hash"]
+        if not verify_code(current, current_hash):
+            st.error("Текущий код указан неверно.")
+            return
+        if new_code != confirmation:
+            st.error("Новый код и подтверждение должны совпадать.")
+            return
+        if new_code == current:
+            st.error("Новый код должен отличаться от текущего.")
+            return
+        try:
+            _, new_hash = prepare_issued_code(True, new_code)
+            updated = directory.replace_own_code(account["name"], current_hash, new_hash)
+        except ValueError as exc:
+            st.warning(str(exc))
+        except DATABASE_ERRORS:
+            logger.exception("Не удалось сменить личный код")
+            st.error("Не удалось сохранить новый код. Попробуйте ещё раз.")
+        else:
+            if updated:
+                st.session_state["test_code_hash"] = new_hash
+                st.session_state["own_code_changed"] = True
+            st.rerun()
+
+
 def require_test_login():
     try:
         accounts = st.secrets.get("test_accounts", {})
@@ -1500,6 +1534,9 @@ def require_test_login():
         if st.button("Выйти", key="test-logout"):
             st.session_state.clear()
             st.rerun()
+        if st.session_state.pop("own_code_changed", False):
+            st.success("Код изменён.")
+        render_change_own_code(directory, account)
         return account_name, account["role"] == "Администратор"
     if account_name:
         st.session_state.clear()
