@@ -123,7 +123,17 @@ class ReconciliationHistory:
 
     def users(self):
         with self.connection() as conn:
-            return conn.execute("SELECT * FROM test_users ORDER BY name").fetchall()
+            return conn.execute("SELECT * FROM test_users WHERE active >= 0 ORDER BY name").fetchall()
+
+    def remove_employee(self, name):
+        if not self.admin:
+            return False
+        with self.connection() as conn:
+            cursor = conn.execute(self.sql("""
+                UPDATE test_users SET active = -1, code_hash = ''
+                WHERE name = ? AND role <> ? AND active >= 0
+            """), (name, "Администратор"))
+            return cursor.rowcount == 1
 
     def add_employee(self, name, code_hash):
         if not self.admin:
@@ -144,11 +154,12 @@ class ReconciliationHistory:
         with self.connection() as conn:
             if code_hash is None:
                 cursor = conn.execute(self.sql("""
-                    UPDATE test_users SET active = 0 WHERE name = ? AND role <> ?
+                    UPDATE test_users SET active = 0 WHERE name = ? AND role <> ? AND active >= 0
                 """), (name, "Администратор"))
             else:
                 cursor = conn.execute(self.sql("""
-                    UPDATE test_users SET code_hash = ?, active = 1 WHERE name = ? AND role <> ?
+                    UPDATE test_users SET code_hash = ?, active = 1
+                    WHERE name = ? AND role <> ? AND active >= 0
                 """), (code_hash, name, "Администратор"))
             return cursor.rowcount == 1
 

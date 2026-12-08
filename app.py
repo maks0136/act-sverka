@@ -1261,7 +1261,7 @@ def render_users():
             st.text(f"{name} · {user['role']} · {'Доступ открыт' if user['active'] else 'Доступ отключён'}")
             if user["role"] == "Администратор":
                 continue
-            actions = st.columns(2)
+            actions = st.columns(3)
             if actions[0].button("Выдать новый код", key=f"issue-{name}"):
                 code = token_urlsafe(24)
                 if HISTORY.change_user(name, code_hash=hash_code(code)):
@@ -1270,6 +1270,18 @@ def render_users():
             if actions[1].button("Отключить доступ", key=f"disable-{name}", disabled=not user["active"]):
                 HISTORY.change_user(name)
                 st.rerun()
+            if actions[2].button("Удалить", key=f"remove-{name}"):
+                st.session_state["remove_employee"] = name
+            if st.session_state.get("remove_employee") == name:
+                st.warning("Пользователь исчезнет из списка и потеряет доступ. Его сверки останутся в истории.")
+                confirm, cancel = st.columns(2)
+                if confirm.button("Подтвердить удаление", key=f"confirm-remove-{name}"):
+                    HISTORY.remove_employee(name)
+                    st.session_state.pop("remove_employee", None)
+                    st.rerun()
+                if cancel.button("Отмена", key=f"cancel-remove-{name}"):
+                    st.session_state.pop("remove_employee", None)
+                    st.rerun()
 
 
 def render_notes():
