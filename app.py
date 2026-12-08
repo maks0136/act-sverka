@@ -1260,11 +1260,16 @@ def render_users():
     for user in HISTORY.users():
         name = user["name"]
         with st.container(border=True):
-            st.text(f"{name} · {user['role']} · {'Доступ открыт' if user['active'] else 'Доступ отключён'}")
+            status = {0: "Доступ отключён", 1: "Доступ открыт", 2: "Ожидает одобрения"}
+            st.text(f"{name} · {user['role']} · {status[user['active']]}")
             if user["role"] == "Администратор":
                 continue
             actions = st.columns(3)
-            if actions[0].button("Выдать новый код", key=f"issue-{name}"):
+            if user["active"] == 2:
+                if actions[0].button("Одобрить", key=f"approve-{name}"):
+                    HISTORY.approve_employee(name)
+                    st.rerun()
+            elif actions[0].button("Выдать новый код", key=f"issue-{name}"):
                 st.session_state["replace_code_for"] = name
             if st.session_state.get("replace_code_for") == name:
                 manual = choose_code_mode(f"replace-{name}")
@@ -1286,7 +1291,7 @@ def render_users():
                 if st.button("Отмена", key=f"cancel-issue-{name}"):
                     st.session_state.pop("replace_code_for", None)
                     st.rerun()
-            if actions[1].button("Отключить доступ", key=f"disable-{name}", disabled=not user["active"]):
+            if actions[1].button("Отключить доступ", key=f"disable-{name}", disabled=user["active"] != 1):
                 HISTORY.change_user(name)
                 st.rerun()
             if actions[2].button("Удалить", key=f"remove-{name}"):
@@ -1481,7 +1486,7 @@ def require_test_login():
 
     account_name = st.session_state.get("test_account")
     account = users.get(account_name)
-    if account and account["active"] and account["code_hash"] == st.session_state.get("test_code_hash"):
+    if account and account["active"] == 1 and account["code_hash"] == st.session_state.get("test_code_hash"):
         st.caption(f"Тестовая версия · {account_name} · {account['role']}")
         if st.button("Выйти", key="test-logout"):
             st.session_state.clear()
@@ -1500,11 +1505,30 @@ def require_test_login():
         if submitted:
             name = name.strip()
             account = users.get(name)
-            if account and account["active"] and verify_code(code, account["code_hash"]):
+            if account and account["active"] == 1 and verify_code(code, account["code_hash"]):
                 st.session_state["test_account"] = name
                 st.session_state["test_code_hash"] = account["code_hash"]
                 st.rerun()
             st.error("Проверь имя и личный код.")
+        with st.expander("Зарегистрироваться"):
+            with st.form("test-registration", clear_on_submit=True):
+                name = st.text_input("Имя или псевдоним", max_chars=80, key="registration-name")
+                code = st.text_input("Придумайте код входа", type="password", max_chars=128)
+                submitted = st.form_submit_button("Отправить заявку")
+            if submitted:
+                try:
+                    _, digest = prepare_issued_code(True, code)
+                    created = directory.register_employee(name, digest)
+                except ValueError as exc:
+                    st.warning(str(exc))
+                except DATABASE_ERRORS:
+                    logger.exception("Не удалось сохранить заявку на регистрацию")
+                    st.error("Не удалось отправить заявку. Попробуйте ещё раз.")
+                else:
+                    if created:
+                        st.success("Заявка отправлена. После одобрения войдите с выбранным кодом.")
+                    else:
+                        st.warning("Это имя уже занято. Введите другое имя или псевдоним.")
     st.stop()
 
 

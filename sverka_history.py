@@ -138,14 +138,26 @@ class ReconciliationHistory:
     def add_employee(self, name, code_hash):
         if not self.admin:
             return False
+        return self.register_employee(name, code_hash, pending=False)
+
+    def register_employee(self, name, code_hash, *, pending=True):
         name = name.strip()
         if not name or len(name) > 80:
             raise ValueError("Введите имя или псевдоним длиной от 1 до 80 символов.")
         with self.connection() as conn:
             cursor = conn.execute(self.sql("""
-                INSERT INTO test_users (name, role, code_hash) VALUES (?, ?, ?)
+                INSERT INTO test_users (name, role, code_hash, active) VALUES (?, ?, ?, ?)
                 ON CONFLICT (name) DO NOTHING
-            """), (name, "Сотрудник", code_hash))
+            """), (name, "Сотрудник", code_hash, 2 if pending else 1))
+            return cursor.rowcount == 1
+
+    def approve_employee(self, name):
+        if not self.admin:
+            return False
+        with self.connection() as conn:
+            cursor = conn.execute(self.sql("""
+                UPDATE test_users SET active = 1 WHERE name = ? AND active = 2 AND role = ?
+            """), (name, "Сотрудник"))
             return cursor.rowcount == 1
 
     def change_user(self, name, *, code_hash=None):
