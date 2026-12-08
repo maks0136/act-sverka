@@ -32,7 +32,9 @@ def encode_date(value):
 
 
 class ReconciliationHistory:
-    def __init__(self, path, database_url=None):
+    def __init__(self, path, database_url=None, owner=None, admin=False):
+        self.owner = owner
+        self.admin = admin
         self.path = path
         self.database_url = database_url
 
@@ -97,34 +99,53 @@ class ReconciliationHistory:
             )
         """)
 
+        for table in ("reconciliations", "reconciliation_notes"):
+            if postgres:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS owner TEXT")
+            elif "owner" not in {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN owner TEXT")
+
+    def scope(self, alias=""):
+        if self.admin:
+            return "1 = 1", ()
+        return f"{alias}owner = ?", (self.owner,)
+
     def add_note(self, body, reconciliation_id=None):
         body = body.strip()
         if not body or len(body) > NOTE_MAX_CHARS:
             raise ValueError(f"Введите заметку длиной от 1 до {NOTE_MAX_CHARS} символов.")
         with self.connection() as conn:
+            scope, params = self.scope()
+            if reconciliation_id is not None and not conn.execute(
+                self.sql(f"SELECT id FROM reconciliations WHERE id = ? AND {scope}"),
+                (reconciliation_id, *params),
+            ).fetchone():
+                raise ValueError("Связанная сверка недоступна.")
             conn.execute(self.sql("""
-                INSERT INTO reconciliation_notes (body, created_at, reconciliation_id)
-                VALUES (?, ?, ?)
-            """), (body, datetime.now(timezone.utc).isoformat(), reconciliation_id))
+                INSERT INTO reconciliation_notes (body, created_at, reconciliation_id, owner)
+                VALUES (?, ?, ?, ?)
+            """), (body, datetime.now(timezone.utc).isoformat(), reconciliation_id, self.owner))
 
     def list_notes(self):
         with self.connection() as conn:
-            return conn.execute("""
-                SELECT id, body, created_at, completed_at, reconciliation_id
-                FROM reconciliation_notes ORDER BY id DESC
-            """).fetchall()
+            scope, params = self.scope()
+            return conn.execute(self.sql(f"""
+                SELECT id, body, created_at, completed_at, reconciliation_id, owner
+                FROM reconciliation_notes WHERE {scope} ORDER BY id DESC
+            """), params).fetchall()
 
     def set_note_done(self, note_id, done):
         with self.connection() as conn:
+            scope, params = self.scope()
             if done:
-                conn.execute(self.sql("""
+                conn.execute(self.sql(f"""
                     UPDATE reconciliation_notes SET completed_at = ?
-                    WHERE id = ? AND completed_at IS NULL
-                """), (datetime.now(timezone.utc).isoformat(), note_id))
+                    WHERE id = ? AND completed_at IS NULL AND {scope}
+                """), (datetime.now(timezone.utc).isoformat(), note_id, *params))
             else:
-                conn.execute(self.sql("""
-                    UPDATE reconciliation_notes SET completed_at = NULL WHERE id = ?
-                """), (note_id,))
+                conn.execute(self.sql(f"""
+                    UPDATE reconciliation_notes SET completed_at = NULL WHERE id = ? AND {scope}
+                """), (note_id, *params))
 
     def sql(self, statement):
         return statement.replace("?", "%s") if self.database_url else statement
@@ -138,9 +159,9 @@ class ReconciliationHistory:
         snapshot = json.dumps(result, default=encode_date, ensure_ascii=False, separators=(",", ":"))
         with self.connection() as conn:
             insert = conn.execute(self.sql("""
-                INSERT INTO reconciliations (created_at, first_file, second_file, period, snapshot)
-                VALUES (?, ?, ?, ?, ?) RETURNING id
-            """), (datetime.now(timezone.utc).isoformat(), *result["files"], result["period"], snapshot))
+                INSERT INTO reconciliations (created_at, first_file, second_file, period, snapshot, owner)
+                VALUES (?, ?, ?, ?, ?, ?) RETURNING id
+            """), (datetime.now(timezone.utc).isoformat(), *result["files"], result["period"], snapshot, self.owner))
             record_id = insert.fetchone()["id"]
             marks = [
                 (record_id, f"{act}:{source}")
@@ -158,22 +179,25 @@ class ReconciliationHistory:
 
     def list(self):
         with self.connection() as conn:
-            return conn.execute("""
-                SELECT r.id, r.created_at, r.closed_at, r.first_file, r.second_file, r.period,
+            scope, params = self.scope("r.")
+            return conn.execute(self.sql(f"""
+                SELECT r.id, r.owner, r.created_at, r.closed_at, r.first_file, r.second_file, r.period,
                        COUNT(CASE WHEN m.status = 'pending' THEN 1 END) AS pending,
                        COUNT(CASE WHEN m.status = 'checked' THEN 1 END) AS checked,
                        COUNT(CASE WHEN m.status = 'request' THEN 1 END) AS requested
                 FROM reconciliations AS r
                 LEFT JOIN reconciliation_marks AS m ON m.reconciliation_id = r.id
+                WHERE {scope}
                 GROUP BY r.id
                 ORDER BY r.id DESC
-            """).fetchall()
+            """), params).fetchall()
 
     def load(self, record_id):
         with self.connection() as conn:
             if not self.database_url:
                 conn.execute("BEGIN")
-            row = conn.execute(self.sql("SELECT * FROM reconciliations WHERE id = ?"), (record_id,)).fetchone()
+            scope, params = self.scope()
+            row = conn.execute(self.sql(f"SELECT * FROM reconciliations WHERE id = ? AND {scope}"), (record_id, *params)).fetchone()
             if row is None:
                 return None
             marks = conn.execute(self.sql("""
@@ -191,21 +215,23 @@ class ReconciliationHistory:
         if status not in REVIEW_STATES:
             raise ValueError("Неизвестная отметка проверки")
         with self.connection() as conn:
-            cursor = conn.execute(self.sql("""
+            scope, params = self.scope()
+            cursor = conn.execute(self.sql(f"""
                 UPDATE reconciliation_marks SET status = ?
                 WHERE reconciliation_id = ? AND case_id = ?
-                  AND EXISTS (SELECT 1 FROM reconciliations WHERE id = ? AND closed_at IS NULL)
-            """), (status, record_id, case_id, record_id))
+                  AND EXISTS (SELECT 1 FROM reconciliations WHERE id = ? AND closed_at IS NULL AND {scope})
+            """), (status, record_id, case_id, record_id, *params))
             return cursor.rowcount == 1
 
     def finish(self, record_id):
         with self.connection() as conn:
-            cursor = conn.execute(self.sql("""
+            scope, params = self.scope()
+            cursor = conn.execute(self.sql(f"""
                 UPDATE reconciliations SET closed_at = ?
-                WHERE id = ? AND closed_at IS NULL
+                WHERE id = ? AND closed_at IS NULL AND {scope}
                   AND NOT EXISTS (
                     SELECT 1 FROM reconciliation_marks
                     WHERE reconciliation_id = ? AND status <> 'checked'
                   )
-            """), (datetime.now(timezone.utc).isoformat(), record_id, record_id))
+            """), (datetime.now(timezone.utc).isoformat(), record_id, *params, record_id))
             return cursor.rowcount == 1

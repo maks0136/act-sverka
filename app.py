@@ -23,7 +23,6 @@ if not DATABASE_URL:
     except st.errors.StreamlitSecretNotFoundError:
         pass
 
-HISTORY = ReconciliationHistory(STATS_DB, database_url=DATABASE_URL)
 
 
 def show_header(slot, total):
@@ -1361,7 +1360,7 @@ def require_test_login():
         if st.button("Выйти", key="test-logout"):
             st.session_state.clear()
             st.rerun()
-        return
+        return account_name, account["role"] == "Администратор"
 
     st.html(PAPER_BACKGROUND)
     with st.container(border=True):
@@ -1380,7 +1379,8 @@ def require_test_login():
     st.stop()
 
 
-require_test_login()
+account_name, is_admin = require_test_login()
+HISTORY = ReconciliationHistory(STATS_DB, database_url=DATABASE_URL, owner=account_name, admin=is_admin)
 show_workspace()
 
 # Компактная информация в самом низу — без большой отвлекающей карточки.
