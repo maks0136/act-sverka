@@ -125,6 +125,19 @@ class ReconciliationHistory:
         with self.connection() as conn:
             return conn.execute("SELECT * FROM test_users ORDER BY name").fetchall()
 
+    def add_employee(self, name, code_hash):
+        if not self.admin:
+            return False
+        name = name.strip()
+        if not name or len(name) > 80:
+            raise ValueError("Введите имя или псевдоним длиной от 1 до 80 символов.")
+        with self.connection() as conn:
+            cursor = conn.execute(self.sql("""
+                INSERT INTO test_users (name, role, code_hash) VALUES (?, ?, ?)
+                ON CONFLICT (name) DO NOTHING
+            """), (name, "Сотрудник", code_hash))
+            return cursor.rowcount == 1
+
     def change_user(self, name, *, code_hash=None):
         if not self.admin:
             return False

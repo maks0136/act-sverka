@@ -1240,6 +1240,21 @@ def render_users():
     if issued := st.session_state.pop("issued_test_code", None):
         st.caption(f"Новый код для {issued[0]}")
         st.code(issued[1])
+    with st.expander("Добавить пользователя"):
+        with st.form("add-employee", clear_on_submit=True):
+            name = st.text_input("Имя или псевдоним", max_chars=80).strip()
+            submitted = st.form_submit_button("Создать и выдать код", type="primary")
+        if submitted:
+            code = token_urlsafe(24)
+            try:
+                created = HISTORY.add_employee(name, hash_code(code))
+            except ValueError as exc:
+                st.warning(str(exc))
+            else:
+                if created:
+                    st.session_state["issued_test_code"] = (name, code)
+                    st.rerun()
+                st.warning("Это имя уже занято. Введите другое имя или псевдоним.")
     for user in HISTORY.users():
         name = user["name"]
         with st.container(border=True):
