@@ -52,11 +52,17 @@ st.html("""<style>
   --sverka-accent: light-dark(#5946b7, #c3b4ff);
   --sverka-amber: light-dark(#7c4208, #ffdfab);
   --sverka-amber-bg: light-dark(#fff0dc, #553915);
+  background: transparent;
+}
+html:has(#sverka-header) {
+  min-height: 100%;
   background:
     radial-gradient(ellipse at 0% 26%, light-dark(#d7e9ff, #273952), transparent 58%),
     radial-gradient(ellipse at 100% 72%, light-dark(#e3d6fa, #422b56), transparent 56%),
     light-dark(#f1eef8, #21192d);
+  background-attachment: fixed;
 }
+body:has(#sverka-header) { background: transparent; }
 [data-testid="stHeader"] { background: transparent; }
 .stMainBlockContainer {
   max-width: 1180px;
