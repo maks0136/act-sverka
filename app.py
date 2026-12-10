@@ -1233,7 +1233,8 @@ def finish_review(record_id):
 
 def navigation(view):
     with st.container(horizontal=True):
-        st.button("Инструменты", type="primary" if view == "tools" else "secondary",
+        st.button("Инструменты" if view == "tools" else "← К инструментам",
+                  type="primary" if view == "tools" else "secondary",
                   on_click=open_tools)
         if can_use_acts and view in {"start", "history", "notes", "review"}:
             st.button("Новая сверка", key="nav-start",
@@ -1423,8 +1424,9 @@ def show_workspace():
         st.error("Не удалось открыть локальную базу. Проверьте, что приложение может писать в папку с базой.")
         return
 
-    show_header(st.empty(), total)
-    st.html(PAPER_BACKGROUND)
+    if view != "osv":
+        show_header(st.empty(), total)
+        st.html(PAPER_BACKGROUND)
     navigation(view)
     if view in {"tools", "osv"}:
         osv_total = "—"
@@ -1669,7 +1671,8 @@ HISTORY = ReconciliationHistory(
 show_workspace()
 
 # Компактная информация в самом низу — без большой отвлекающей карточки.
-st.markdown("""
+if st.session_state.get("review_view") != "osv":
+    st.markdown("""
 <div class="site-footer" style="align-items:flex-start;">
   <div style="max-width:620px;">
     <strong>ACT SVERKA</strong> · Для бухгалтеров, которые ценят время и нервные клетки
