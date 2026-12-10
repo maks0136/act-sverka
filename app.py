@@ -1219,6 +1219,10 @@ def open_users():
     st.session_state["review_view"] = "users"
 
 
+def open_access_requests():
+    st.session_state["review_view"] = "tools"
+
+
 def open_review(record_id):
     st.session_state["review_view"] = "review"
     st.session_state["active_review"] = record_id
@@ -1257,11 +1261,40 @@ def navigation(view):
                 pending = HISTORY.pending_employee_count()
             except DATABASE_ERRORS:
                 logger.exception("Не удалось проверить заявки на регистрацию")
-                st.button("🔔", key="nav-registration-alerts", on_click=open_users,
+                st.button("🔔", key="nav-registration-alerts", on_click=open_access_requests,
                           help="Открыть заявки на регистрацию")
             else:
                 st.button(f"🔔 {pending}" if pending else "🔔", key="nav-registration-alerts",
-                          on_click=open_users, help="Открыть заявки на регистрацию")
+                          on_click=open_access_requests, help="Открыть заявки на регистрацию")
+
+
+def render_access_requests():
+    try:
+        requests = [user for user in HISTORY.users() if user["active"] == 2]
+        with st.expander(f"🔔 Заявки на доступ · {len(requests)}", expanded=bool(requests)):
+            if not requests:
+                st.caption("Новых заявок нет.")
+            for request in requests:
+                name = request["name"]
+                with st.container(border=True):
+                    st.text(name)
+                    acts = bool(request["allow_acts"]) and st.checkbox(
+                        "Сверка актов", value=True, key=f"request-acts-{name}",
+                    )
+                    osv = bool(request["allow_osv"]) and st.checkbox(
+                        "Калькулятор ОСВ", value=True, key=f"request-osv-{name}",
+                    )
+                    approve, reject = st.columns(2)
+                    if approve.button("Одобрить выбранное", key=f"request-approve-{name}",
+                                      disabled=not (acts or osv)):
+                        HISTORY.approve_employee(name, allow_acts=acts, allow_osv=osv)
+                        st.rerun()
+                    if reject.button("Отклонить", key=f"request-reject-{name}"):
+                        HISTORY.reject_employee_request(name)
+                        st.rerun()
+    except DATABASE_ERRORS:
+        logger.exception("Не удалось обработать заявки на доступ")
+        st.error("Заявки временно недоступны. Попробуйте ещё раз.")
 
 
 def render_users():
@@ -1449,6 +1482,8 @@ def show_workspace():
         if view == "osv":
             render_osv(HISTORY, osv_total)
         else:
+            if is_admin:
+                render_access_requests()
             st.header("Инструменты")
             render_tool_choices(
                 (total, osv_total), can_use_acts=can_use_acts, can_use_osv=can_use_osv,
@@ -1621,6 +1656,7 @@ def require_test_login():
     selected = st.session_state.get("login_tool")
     if selected is None:
         st.title("Дебет и кредит")
+        st.button("Вход для администратора", on_click=select_login_tool, args=("admin",))
         render_tool_choices()
         st.stop()
     if st.button("← К инструментам"):
@@ -1628,7 +1664,8 @@ def require_test_login():
         st.rerun()
     with st.container(border=True):
         st.title("Вход в «Дебет и кредит»")
-        st.caption("Калькулятор ОСВ" if selected == "osv" else "Сравнение актов сверки")
+        st.caption({"admin": "Кабинет администратора", "osv": "Калькулятор ОСВ",
+                    "start": "Сравнение актов сверки"}[selected])
         with st.form("test-login", clear_on_submit=True):
             name = st.text_input("Имя или псевдоним", max_chars=80)
             code = st.text_input("Личный код входа", type="password", max_chars=128)
@@ -1636,12 +1673,16 @@ def require_test_login():
         if submitted:
             name = name.strip()
             account = users.get(name)
-            if account and account["active"] == 1 and verify_code(code, account["code_hash"]):
+            if (account and account["active"] == 1
+                    and (selected != "admin" or account["role"] == "Администратор")
+                    and verify_code(code, account["code_hash"])):
                 st.session_state["test_account"] = name
                 st.session_state["test_code_hash"] = account["code_hash"]
-                st.session_state["review_view"] = selected
+                st.session_state["review_view"] = "tools" if selected == "admin" else selected
                 st.rerun()
             st.error("Проверь имя и личный код.")
+        if selected == "admin":
+            st.stop()
         with st.expander("Зарегистрироваться"):
             with st.form("test-registration", clear_on_submit=True):
                 name = st.text_input("Имя или псевдоним", max_chars=80, key="registration-name")

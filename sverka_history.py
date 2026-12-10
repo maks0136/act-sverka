@@ -175,12 +175,26 @@ class ReconciliationHistory:
             """), (name, "Сотрудник", code_hash, 2 if pending else 1, int(allow_acts), int(allow_osv)))
             return cursor.rowcount == 1
 
-    def approve_employee(self, name):
+    def approve_employee(self, name, *, allow_acts=True, allow_osv=True):
+        if not self.admin or not (allow_acts or allow_osv):
+            return False
+        acts, osv = int(allow_acts), int(allow_osv)
+        with self.connection() as conn:
+            cursor = conn.execute(self.sql("""
+                UPDATE test_users
+                SET active = 1, allow_acts = allow_acts * ?, allow_osv = allow_osv * ?
+                WHERE name = ? AND active = 2 AND role = ?
+                  AND (allow_acts * ? + allow_osv * ?) > 0
+            """), (acts, osv, name, "Сотрудник", acts, osv))
+            return cursor.rowcount == 1
+
+    def reject_employee_request(self, name):
         if not self.admin:
             return False
         with self.connection() as conn:
             cursor = conn.execute(self.sql("""
-                UPDATE test_users SET active = 1 WHERE name = ? AND active = 2 AND role = ?
+                UPDATE test_users SET active = -1, code_hash = ''
+                WHERE name = ? AND active = 2 AND role = ?
             """), (name, "Сотрудник"))
             return cursor.rowcount == 1
 
