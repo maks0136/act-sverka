@@ -28,11 +28,12 @@ if not DATABASE_URL:
 
 
 
-def show_header(slot, total, *, workspace=False):
-    if workspace:
-        slot.html("""
+def show_header(slot, total, *, section=""):
+    if section:
+        title = "Кабинет администратора" if section == "users" else "Дебет и кредит"
+        slot.html(f"""
 <header id="sverka-header" class="workspace-header">
-  <div class="screen-brand"><span class="screen-logo" aria-hidden="true">≋</span> Дебет и кредит</div>
+  <div class="screen-brand"><span class="screen-logo" aria-hidden="true">≋</span> {title}</div>
 </header>
 """)
         return
@@ -1465,7 +1466,7 @@ def show_workspace():
         return
 
     if view != "osv":
-        show_header(st.empty(), total, workspace=view == "tools")
+        show_header(st.empty(), total, section=view if view in {"tools", "users"} else "")
         st.html(PAPER_BACKGROUND)
     navigation(view)
     if view in {"tools", "osv"}:
@@ -1719,7 +1720,7 @@ HISTORY = ReconciliationHistory(
 show_workspace()
 
 # Компактная информация в самом низу — без большой отвлекающей карточки.
-if st.session_state.get("review_view") != "osv":
+if st.session_state.get("review_view") in {"start", "history", "notes", "review"}:
     st.markdown("""
 <div class="site-footer" style="align-items:flex-start;">
   <div style="max-width:620px;">
