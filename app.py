@@ -10,6 +10,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
+from osv_tool import render_osv
 from sverka_history import DATABASE_ERRORS, NOTE_MAX_CHARS, ReconciliationHistory
 from sverka_review import render_assistant, render_history
 
@@ -1185,6 +1186,14 @@ def render_result(record):
     )
 
 
+def open_tools():
+    st.session_state["review_view"] = "tools"
+
+
+def open_osv():
+    st.session_state["review_view"] = "osv"
+
+
 def open_start():
     st.session_state["review_view"] = "start"
     st.session_state["upload_generation"] = st.session_state.get("upload_generation", 0) + 1
@@ -1224,6 +1233,8 @@ def finish_review(record_id):
 
 def navigation(view):
     with st.container(horizontal=True):
+        st.button("Инструменты", type="primary" if view == "tools" else "secondary",
+                  on_click=open_tools)
         st.button("Новая сверка", key="nav-start",
                   type="primary" if view == "start" else "secondary", on_click=open_start)
         st.button("Мои сверки", key="nav-history",
@@ -1390,7 +1401,7 @@ def render_notes():
 
 
 def show_workspace():
-    view = st.session_state.get("review_view", "start")
+    view = st.session_state.get("review_view", "tools")
     try:
         total = HISTORY.total()
     except DATABASE_ERRORS:
@@ -1402,6 +1413,29 @@ def show_workspace():
     show_header(st.empty(), total)
     st.html(PAPER_BACKGROUND)
     navigation(view)
+    if view in {"tools", "osv"}:
+        try:
+            osv_total = HISTORY.osv_total()
+        except DATABASE_ERRORS:
+            logger.exception("Не удалось загрузить счётчик ОСВ")
+            st.error("Не удалось загрузить калькулятор ОСВ. Попробуйте ещё раз.")
+            if view == "osv":
+                return
+            osv_total = "—"
+        if view == "osv":
+            render_osv(HISTORY, osv_total)
+        else:
+            st.header("Инструменты")
+            comparison, osv = st.columns(2)
+            with comparison:
+                st.subheader("Сравнение актов сверки")
+                st.metric("Всего сверок", total)
+                st.button("Открыть сверки", type="primary", on_click=open_start)
+            with osv:
+                st.subheader("Калькулятор ОСВ")
+                st.metric("Всего расчётов ОСВ", osv_total)
+                st.button("Открыть калькулятор", type="primary", on_click=open_osv)
+        return
     if view == "users" and is_admin:
         try:
             render_users()

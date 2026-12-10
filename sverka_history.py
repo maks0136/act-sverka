@@ -108,6 +108,12 @@ class ReconciliationHistory:
                 active INTEGER NOT NULL DEFAULT 1
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS osv_stats (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                total INTEGER NOT NULL CHECK (total >= 0)
+            )
+        """)
         for table in ("reconciliations", "reconciliation_notes"):
             if postgres:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS owner TEXT")
@@ -235,6 +241,19 @@ class ReconciliationHistory:
 
     def sql(self, statement):
         return statement.replace("?", "%s") if self.database_url else statement
+
+    def osv_total(self):
+        with self.connection() as conn:
+            row = conn.execute("SELECT total FROM osv_stats WHERE id = 1").fetchone()
+            return row["total"] if row else 0
+
+    def count_osv_report(self):
+        with self.connection() as conn:
+            return conn.execute("""
+                INSERT INTO osv_stats (id, total) VALUES (1, 1)
+                ON CONFLICT (id) DO UPDATE SET total = osv_stats.total + 1
+                RETURNING total
+            """).fetchone()["total"]
 
     def total(self):
         with self.connection() as conn:
