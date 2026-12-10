@@ -1195,7 +1195,7 @@ def render_result(record):
 
 
 def open_tools():
-    st.session_state["review_view"] = "tools"
+    st.session_state.clear()
 
 
 def open_osv():
@@ -1241,9 +1241,8 @@ def finish_review(record_id):
 
 def navigation(view):
     with st.container(horizontal=True):
-        st.button("Инструменты" if view == "tools" else "← К инструментам",
-                  type="primary" if view == "tools" else "secondary",
-                  on_click=open_tools)
+        if view != "tools":
+            st.button("← К инструментам", on_click=open_tools)
         if can_use_acts and view in {"start", "history", "notes", "review"}:
             st.button("Новая сверка", key="nav-start",
                       type="primary" if view == "start" else "secondary", on_click=open_start)
