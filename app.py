@@ -1515,7 +1515,7 @@ def require_login():
         bootstrap = {}
     name = bootstrap.get("name", "").strip()
     code = bootstrap.get("code", "")
-    if not DATABASE_URL or not 1 <= len(name) <= 80 or not 16 <= len(code) <= 128:
+    if not DATABASE_URL or not 1 <= len(name) <= 80 or not 5 <= len(code) <= 128:
         st.error("Для запуска нужны подключение к базе и настройки первого администратора.")
         st.stop()
 
