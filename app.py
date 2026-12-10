@@ -1235,12 +1235,13 @@ def navigation(view):
     with st.container(horizontal=True):
         st.button("Инструменты", type="primary" if view == "tools" else "secondary",
                   on_click=open_tools)
-        st.button("Новая сверка", key="nav-start",
-                  type="primary" if view == "start" else "secondary", on_click=open_start)
-        st.button("Мои сверки", key="nav-history",
-                  type="primary" if view == "history" else "secondary", on_click=open_history)
-        st.button("Заметки к сверкам", key="nav-notes",
-                  type="primary" if view == "notes" else "secondary", on_click=open_notes)
+        if can_use_acts and view in {"start", "history", "notes", "review"}:
+            st.button("Новая сверка", key="nav-start",
+                      type="primary" if view == "start" else "secondary", on_click=open_start)
+            st.button("Мои сверки", key="nav-history",
+                      type="primary" if view == "history" else "secondary", on_click=open_history)
+            st.button("Заметки к сверкам", key="nav-notes",
+                      type="primary" if view == "notes" else "secondary", on_click=open_notes)
         if is_admin:
             st.button("Пользователи", type="primary" if view == "users" else "secondary",
                       on_click=open_users)
@@ -1284,6 +1285,13 @@ def render_users():
             st.text(f"{name} · {user['role']} · {status[user['active']]}")
             if user["role"] == "Администратор":
                 continue
+            tools = []
+            if user["allow_acts"]:
+                tools.append("Сверка актов")
+            if user["allow_osv"]:
+                tools.append("Калькулятор ОСВ")
+            label = "Запрашивает" if user["active"] == 2 else "Инструменты"
+            st.caption(f"{label} · {', '.join(tools)}")
             actions = st.columns(3)
             if user["active"] == 2:
                 if actions[0].button("Одобрить", key=f"approve-{name}"):
@@ -1402,6 +1410,11 @@ def render_notes():
 
 def show_workspace():
     view = st.session_state.get("review_view", "tools")
+    if (view == "osv" and not can_use_osv) or (
+        view in {"start", "history", "notes", "review"} and not can_use_acts
+    ):
+        st.session_state["review_view"] = view = "tools"
+        st.info("У этой учётной записи нет доступа к выбранному инструменту.")
     try:
         total = HISTORY.total()
     except DATABASE_ERRORS:
@@ -1414,8 +1427,10 @@ def show_workspace():
     st.html(PAPER_BACKGROUND)
     navigation(view)
     if view in {"tools", "osv"}:
+        osv_total = "—"
         try:
-            osv_total = HISTORY.osv_total()
+            if can_use_osv:
+                osv_total = HISTORY.osv_total()
         except DATABASE_ERRORS:
             logger.exception("Не удалось загрузить счётчик ОСВ")
             st.error("Не удалось загрузить калькулятор ОСВ. Попробуйте ещё раз.")
@@ -1426,15 +1441,9 @@ def show_workspace():
             render_osv(HISTORY, osv_total)
         else:
             st.header("Инструменты")
-            comparison, osv = st.columns(2)
-            with comparison:
-                st.subheader("Сравнение актов сверки")
-                st.metric("Всего сверок", total)
-                st.button("Открыть сверки", type="primary", on_click=open_start)
-            with osv:
-                st.subheader("Калькулятор ОСВ")
-                st.metric("Всего расчётов ОСВ", osv_total)
-                st.button("Открыть калькулятор", type="primary", on_click=open_osv)
+            render_tool_choices(
+                (total, osv_total), can_use_acts=can_use_acts, can_use_osv=can_use_osv,
+            )
         return
     if view == "users" and is_admin:
         try:
@@ -1542,6 +1551,30 @@ def render_change_own_code(directory, account):
             st.rerun()
 
 
+def select_login_tool(view):
+    st.session_state["login_tool"] = view
+
+
+def render_tool_choices(totals=None, *, can_use_acts=True, can_use_osv=True):
+    comparison, osv = st.columns(2)
+    with comparison:
+        st.subheader("Сравнение актов сверки")
+        st.caption("Найдите операции, которые остались без пары в двух актах.")
+        if totals is not None and can_use_acts:
+            st.metric("Всего сверок", totals[0])
+        st.button("Открыть сверки", disabled=not can_use_acts, type="primary",
+                  on_click=select_login_tool if totals is None else open_start,
+                  args=("start",) if totals is None else ())
+    with osv:
+        st.subheader("Калькулятор ОСВ")
+        st.caption("Рассчитайте сальдо по ОСВ 62.01 и 62.02 и скачайте результат в Excel.")
+        if totals is not None and can_use_osv:
+            st.metric("Всего расчётов ОСВ", totals[1])
+        st.button("Открыть калькулятор", disabled=not can_use_osv, type="primary",
+                  on_click=select_login_tool if totals is None else open_osv,
+                  args=("osv",) if totals is None else ())
+
+
 def require_test_login():
     try:
         accounts = st.secrets.get("test_accounts", {})
@@ -1571,13 +1604,22 @@ def require_test_login():
         if st.session_state.pop("own_code_changed", False):
             st.success("Код изменён.")
         render_change_own_code(directory, account)
-        return account_name, account["role"] == "Администратор"
+        return account
     if account_name:
         st.session_state.clear()
 
     st.html(PAPER_BACKGROUND)
+    selected = st.session_state.get("login_tool")
+    if selected is None:
+        st.title("Дебет и кредит")
+        render_tool_choices()
+        st.stop()
+    if st.button("← К инструментам"):
+        st.session_state.pop("login_tool", None)
+        st.rerun()
     with st.container(border=True):
-        st.title("Вход в ACT SVERKA")
+        st.title("Вход в «Дебет и кредит»")
+        st.caption("Калькулятор ОСВ" if selected == "osv" else "Сравнение актов сверки")
         with st.form("test-login", clear_on_submit=True):
             name = st.text_input("Имя или псевдоним", max_chars=80)
             code = st.text_input("Личный код входа", type="password", max_chars=128)
@@ -1588,17 +1630,20 @@ def require_test_login():
             if account and account["active"] == 1 and verify_code(code, account["code_hash"]):
                 st.session_state["test_account"] = name
                 st.session_state["test_code_hash"] = account["code_hash"]
+                st.session_state["review_view"] = selected
                 st.rerun()
             st.error("Проверь имя и личный код.")
         with st.expander("Зарегистрироваться"):
             with st.form("test-registration", clear_on_submit=True):
                 name = st.text_input("Имя или псевдоним", max_chars=80, key="registration-name")
                 code = st.text_input("Придумайте код входа", type="password", max_chars=128)
+                acts = st.checkbox("Сравнение актов сверки", value=selected == "start")
+                osv = st.checkbox("Калькулятор ОСВ", value=selected == "osv")
                 submitted = st.form_submit_button("Отправить заявку")
             if submitted:
                 try:
                     _, digest = prepare_issued_code(True, code)
-                    created = directory.register_employee(name, digest)
+                    created = directory.register_employee(name, digest, allow_acts=acts, allow_osv=osv)
                 except ValueError as exc:
                     st.warning(str(exc))
                 except DATABASE_ERRORS:
@@ -1612,7 +1657,11 @@ def require_test_login():
     st.stop()
 
 
-account_name, is_admin = require_test_login()
+account = require_test_login()
+account_name = account["name"]
+is_admin = account["role"] == "Администратор"
+can_use_acts = is_admin or account["allow_acts"] == 1
+can_use_osv = is_admin or account["allow_osv"] == 1
 HISTORY = ReconciliationHistory(
     STATS_DB, database_url=DATABASE_URL, owner=account_name, admin=is_admin,
     code_hash=st.session_state["test_code_hash"],

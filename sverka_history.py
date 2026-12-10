@@ -114,6 +114,11 @@ class ReconciliationHistory:
                 total INTEGER NOT NULL CHECK (total >= 0)
             )
         """)
+        for column in ("allow_acts", "allow_osv"):
+            if postgres:
+                conn.execute(f"ALTER TABLE test_users ADD COLUMN IF NOT EXISTS {column} INTEGER NOT NULL DEFAULT 1")
+            elif column not in {row["name"] for row in conn.execute("PRAGMA table_info(test_users)")}:
+                conn.execute(f"ALTER TABLE test_users ADD COLUMN {column} INTEGER NOT NULL DEFAULT 1")
         for table in ("reconciliations", "reconciliation_notes"):
             if postgres:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS owner TEXT")
@@ -154,15 +159,20 @@ class ReconciliationHistory:
             return False
         return self.register_employee(name, code_hash, pending=False)
 
-    def register_employee(self, name, code_hash, *, pending=True):
+    def register_employee(self, name, code_hash, *, pending=True, allow_acts=True, allow_osv=True):
+        if not pending and not self.admin:
+            return False
+        if not (allow_acts or allow_osv):
+            raise ValueError("Выберите хотя бы один инструмент.")
         name = name.strip()
         if not name or len(name) > 80:
             raise ValueError("Введите имя или псевдоним длиной от 1 до 80 символов.")
         with self.connection() as conn:
             cursor = conn.execute(self.sql("""
-                INSERT INTO test_users (name, role, code_hash, active) VALUES (?, ?, ?, ?)
+                INSERT INTO test_users (name, role, code_hash, active, allow_acts, allow_osv)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT (name) DO NOTHING
-            """), (name, "Сотрудник", code_hash, 2 if pending else 1))
+            """), (name, "Сотрудник", code_hash, 2 if pending else 1, int(allow_acts), int(allow_osv)))
             return cursor.rowcount == 1
 
     def approve_employee(self, name):
