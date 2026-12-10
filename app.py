@@ -18,10 +18,10 @@ st.set_page_config(page_title="ACT SVERKA | Сверка актов", page_icon=
 
 STATS_DB = Path(os.getenv("ACT_SVERKA_STATS_DB", str(Path(__file__).with_name("sverka_stats.sqlite3"))))
 logger = logging.getLogger(__name__)
-DATABASE_URL = os.getenv("ACT_SVERKA_TEST_DATABASE_URL")
+DATABASE_URL = os.getenv("ACT_SVERKA_DATABASE_URL")
 if not DATABASE_URL:
     try:
-        DATABASE_URL = st.secrets.get("ACT_SVERKA_TEST_DATABASE_URL")
+        DATABASE_URL = st.secrets.get("ACT_SVERKA_DATABASE_URL")
     except st.errors.StreamlitSecretNotFoundError:
         pass
 
@@ -1508,19 +1508,20 @@ def render_change_own_code(directory, account):
             st.rerun()
 
 
-def require_test_login():
+def require_login():
     try:
-        accounts = st.secrets.get("test_accounts", {})
+        bootstrap = st.secrets.get("bootstrap_admin", {})
     except st.errors.StreamlitSecretNotFoundError:
-        accounts = {}
-    if not DATABASE_URL or not accounts:
-        st.error("Для тестовой версии нужны отдельная база и тестовые учётные записи.")
+        bootstrap = {}
+    name = bootstrap.get("name", "").strip()
+    code = bootstrap.get("code", "")
+    if not DATABASE_URL or not 1 <= len(name) <= 80 or not 16 <= len(code) <= 128:
+        st.error("Для запуска нужны подключение к базе и настройки первого администратора.")
         st.stop()
 
     directory = ReconciliationHistory(STATS_DB, database_url=DATABASE_URL)
     try:
-        directory.seed_users([(name, account["role"], hash_code(account["code"]))
-                              for name, account in accounts.items()])
+        directory.seed_users([(name, "Администратор", hash_code(code))])
         users = {account["name"]: account for account in directory.users()}
     except DATABASE_ERRORS:
         logger.exception("Не удалось загрузить учётные записи")
@@ -1530,7 +1531,7 @@ def require_test_login():
     account_name = st.session_state.get("test_account")
     account = users.get(account_name)
     if account and account["active"] == 1 and account["code_hash"] == st.session_state.get("test_code_hash"):
-        st.caption(f"Тестовая версия · {account_name} · {account['role']}")
+        st.caption(f"{account_name} · {account['role']}")
         if st.button("Выйти", key="test-logout"):
             st.session_state.clear()
             st.rerun()
@@ -1578,7 +1579,7 @@ def require_test_login():
     st.stop()
 
 
-account_name, is_admin = require_test_login()
+account_name, is_admin = require_login()
 HISTORY = ReconciliationHistory(
     STATS_DB, database_url=DATABASE_URL, owner=account_name, admin=is_admin,
     code_hash=st.session_state["test_code_hash"],
