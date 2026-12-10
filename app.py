@@ -28,7 +28,14 @@ if not DATABASE_URL:
 
 
 
-def show_header(slot, total):
+def show_header(slot, total, *, workspace=False):
+    if workspace:
+        slot.html("""
+<header id="sverka-header" class="workspace-header">
+  <div class="screen-brand"><span class="screen-logo" aria-hidden="true">≋</span> Дебет и кредит</div>
+</header>
+""")
+        return
     display_total = "—" if total is None else f"{total:,}".replace(",", "\u202f")
     slot.html(f"""
 <header id="sverka-header">
@@ -73,6 +80,7 @@ body:has(#sverka-header) { background: transparent; }
 }
 
 #sverka-screen { color: var(--sverka-ink); display: grid; gap: 16px; }
+#sverka-header.workspace-header { grid-template-columns: minmax(0, 1fr); }
 #sverka-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -1425,7 +1433,7 @@ def show_workspace():
         return
 
     if view != "osv":
-        show_header(st.empty(), total)
+        show_header(st.empty(), total, workspace=view == "tools")
         st.html(PAPER_BACKGROUND)
     navigation(view)
     if view in {"tools", "osv"}:
